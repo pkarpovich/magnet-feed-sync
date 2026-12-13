@@ -143,7 +143,7 @@ steps, so stage order no longer decides that, but keep the ordering anyway.
   the cookie is process-wide state the cron and the http handlers share, so a refresh landing between the
   search and the POST would otherwise pair this query's page/csrf tokens with a different session, which
   ext.to refuses
-- **watch-store/**: SQLite repository for `watches` / `watch_seen`, verifying its schema the same way
+- **watch-store/**: SQLite repository for `watches` / `watch_seen` / `watch_file_rejects`, verifying its schema the same way
   `task-store` does — table existence first, then the expected **columns** (`requiredColumns`), because a
   table check passes a table whose columns a half-applied migration never added. `Disable` / `Revive` are
   a pair: nothing else writes `disabled_at`, and without `Revive` a soft-deleted id could never be
@@ -215,8 +215,8 @@ later. No config loading, no Loki, no tracing — the migrate image must not pul
   connection the client opened; everything else goes through the retry-wrapped `Exec` / `Query` / `QueryRow`
 - Tables: `files` (tracked tasks, including `consecutive_failures` / `last_error` / `last_error_at` and
   `notify`), `app_state` (key/value; `last_run_at` + `last_run_ok`, written by the cron sweep), `watches`
-  (saved hunts: queries, sources, both regexes, `rev`, `seeded_at`, run state), `watch_seen` (one row per
-  announced release, primary key `(watch_id, source, external_id)`) and `downloads` (one row per
+  (saved hunts: queries, sources, the include, exclude and file-path regexes, `rev`, `seeded_at`, run state), `watch_seen` (one row per
+  announced release, primary key `(watch_id, source, external_id)`), `watch_file_rejects` (one row per result dropped by `exclude_files_regex`, stamped with the `pattern` that dropped it) and `downloads` (one row per
   `POST /api/downloads` made with `notify: true`, keyed by the id this service generates; `published_at`
   NULL is the sweep's work queue)
 - `watch_seen` is a **table, not a JSON column** on `watches`: dedup is a point insert with

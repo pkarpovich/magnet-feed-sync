@@ -165,7 +165,7 @@ at all, so the interval is a latency choice rather than a load one.
 A **watch** is a saved hunt for a release that does not exist yet: a list of queries, a set of sources
 (`jackett`, `extto`), an `include_regex`, an `exclude_regex`, and the set of releases it has already
 announced. Every `WATCH_CRON` tick searches each source for each query, merges and dedups the results,
-applies the two regexes, and diffs what is left against the seen set. A non-empty diff is published to
+applies the two title regexes (and, when `exclude_files_regex` is set, checks each new result's file list), and diffs what is left against the seen set. A non-empty diff is published to
 NATS (`tuclaw.releases.found.<watch_id>`) and mirrored to the admin Telegram channel.
 
 The watcher **never downloads anything** — it notifies. Indexers only index the title, so verification and
@@ -183,7 +183,7 @@ curl -X POST http://localhost:8080/api/watches -d '{
 ```
 
 - The id becomes a NATS subject token, so it must match `^[a-z0-9_-]+$`. At least one non-empty query is
-  required, both regexes must compile, and source names must be known — each failure is a 400 with a
+  required, all regexes must compile, and source names must be known — each failure is a 400 with a
   specific message; a duplicate id is a 409.
 - `sources` is optional and defaults to **every** known source (`jackett`, `extto`). The names are checked
   against a static list, not against what is actually running, so a source disabled at startup (no
@@ -200,7 +200,7 @@ curl -X POST http://localhost:8080/api/watches -d '{
 - Publishing happens **before** marking seen. A crash between the two costs one duplicate notification;
   the reverse would lose the release permanently and silently.
 - The NATS payload is
-  `{"watch_id":…,"watch_rev":…,"found_at":…,"total":…,"matched":…,"new_total":…,"new":[{"source","id","title"}]}`.
+  `{"watch_id":…,"watch_rev":…,"found_at":…,"total":…,"matched":…,"new_total":…,"new":[{"source","id","title"[,"unverified":true]}]}`.
   The `new` list is capped (and trimmed further to fit 8 KiB), while `new_total` is the size of the whole
   delta — every item of which is marked seen, so `new_total > len(new)` is the only way a consumer can
   tell that releases beyond the cap existed. `found_at` is RFC3339 in UTC.
