@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -263,7 +264,11 @@ func postMetadata(ctx context.Context, httpClient *http.Client, endpoint, source
 	if err != nil {
 		return 0, nil, err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("error closing response body", "error", err)
+		}
+	}()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, metadataMaxBody))
 	if err != nil {

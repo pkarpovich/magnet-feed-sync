@@ -229,12 +229,12 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 
 ### Task 7: Verify acceptance criteria
 
-- [ ] a watch without `exclude_files_regex` publishes exactly as before (payload, Telegram line, `watch_seen`)
-- [ ] a rejected result never reaches NATS, Telegram or `watch_seen`, and is visible in `file_rejects`
-- [ ] no qBittorrent call happens from `POST /api/search` or `POST /api/watches/{id}/search`
-- [ ] no log line or error contains a magnet, a `.torrent` URL or the Jackett API key
-- [ ] run full test suite: `go test ./... -race`
-- [ ] `golangci-lint run` zero issues
+- [x] a watch without `exclude_files_regex` publishes exactly as before (payload, Telegram line, `watch_seen`)
+- [x] a rejected result never reaches NATS, Telegram or `watch_seen`, and is visible in `file_rejects`
+- [x] no qBittorrent call happens from `POST /api/search` or `POST /api/watches/{id}/search`
+- [x] no log line or error contains a magnet, a `.torrent` URL or the Jackett API key
+- [x] run full test suite: `go test ./... -race`
+- [x] `golangci-lint run` zero issues
 
 ### Task 8: [Final] Update documentation
 
