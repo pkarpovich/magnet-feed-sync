@@ -19,12 +19,13 @@ var ErrSchemaNotInitialised = errors.New("watch schema not initialised: run the 
 
 var ErrNotFound = errors.New("watch not found")
 
-const watchColumns = `id, queries, include_regex, exclude_regex, sources, rev, seeded_at, expires_at, disabled_at, last_run_at, last_status, created_at`
+const watchColumns = `id, queries, include_regex, exclude_regex, exclude_files_regex, sources, rev, seeded_at, expires_at, disabled_at, last_run_at, last_status, created_at`
 
 // column by column, not table by table: the incident had the table present and columns missing
 var requiredColumns = map[string][]string{
-	"watches":    {"id", "queries", "include_regex", "exclude_regex", "sources", "rev", "seeded_at", "expires_at", "disabled_at", "last_run_at", "last_status", "created_at"},
-	"watch_seen": {"watch_id", "source", "external_id", "title", "first_seen_at"},
+	"watches":            {"id", "queries", "include_regex", "exclude_regex", "exclude_files_regex", "sources", "rev", "seeded_at", "expires_at", "disabled_at", "last_run_at", "last_status", "created_at"},
+	"watch_seen":         {"watch_id", "source", "external_id", "title", "first_seen_at"},
+	"watch_file_rejects": {"watch_id", "source", "external_id", "title", "pattern", "matched_path", "rejected_at"},
 }
 
 type SeenRow struct {
@@ -49,7 +50,7 @@ func NewRepository(db *database.Client) (*Repository, error) {
 }
 
 func (r *Repository) verifySchema() error {
-	for _, table := range []string{"watches", "watch_seen"} {
+	for _, table := range []string{"watches", "watch_seen", "watch_file_rejects"} {
 		// before the columns: PRAGMA table_info on a missing table returns no rows and no error
 		if err := r.requireTable(table); err != nil {
 			return err
@@ -97,9 +98,9 @@ func (r *Repository) Create(w *watcher.Watch) error {
 	}
 
 	_, err = r.db.Exec(`
-		INSERT INTO watches (id, queries, include_regex, exclude_regex, sources, rev, expires_at)
-		VALUES (?, ?, ?, ?, ?, 1, ?)
-	`, w.ID, queries, w.IncludeRegex, w.ExcludeRegex, strings.Join(w.Sources, ","), nullTime(w.ExpiresAt))
+		INSERT INTO watches (id, queries, include_regex, exclude_regex, exclude_files_regex, sources, rev, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+	`, w.ID, queries, w.IncludeRegex, w.ExcludeRegex, w.ExcludeFilesRegex, strings.Join(w.Sources, ","), nullTime(w.ExpiresAt))
 	if err != nil {
 		return fmt.Errorf("create watch: %w", err)
 	}
@@ -119,12 +120,13 @@ func (r *Repository) Update(w *watcher.Watch) error {
 			queries = ?,
 			include_regex = ?,
 			exclude_regex = ?,
+			exclude_files_regex = ?,
 			sources = ?,
 			expires_at = ?,
 			rev = rev + 1
 		WHERE
 			id = ?
-	`, queries, w.IncludeRegex, w.ExcludeRegex, strings.Join(w.Sources, ","), nullTime(w.ExpiresAt), w.ID)
+	`, queries, w.IncludeRegex, w.ExcludeRegex, w.ExcludeFilesRegex, strings.Join(w.Sources, ","), nullTime(w.ExpiresAt), w.ID)
 	if err != nil {
 		return fmt.Errorf("update watch: %w", err)
 	}
@@ -253,6 +255,7 @@ func (r *Repository) scanWatch(row rowScanner) (*watcher.Watch, error) {
 		&queries,
 		&w.IncludeRegex,
 		&w.ExcludeRegex,
+		&w.ExcludeFilesRegex,
 		&sources,
 		&w.Rev,
 		&seededAt,
@@ -353,6 +356,56 @@ func (r *Repository) MarkSeen(watchID string, results []watcher.SearchResult) er
 		if err != nil {
 			return fmt.Errorf("mark seen: %w", err)
 		}
+	}
+
+	return nil
+}
+
+func (r *Repository) FileRejects(watchID string) ([]watcher.FileReject, error) {
+	rows, err := r.db.Query(`
+		SELECT source, external_id, title, pattern, matched_path, rejected_at
+		FROM watch_file_rejects
+		WHERE watch_id = ?
+		ORDER BY rejected_at DESC, rowid DESC
+	`, watchID)
+	if err != nil {
+		return nil, fmt.Errorf("load file rejects: %w", err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			slog.Error("failed to close rows", "error", err)
+		}
+	}()
+
+	var rejects []watcher.FileReject
+	for rows.Next() {
+		var rej watcher.FileReject
+		if err := rows.Scan(&rej.Source, &rej.ExternalID, &rej.Title, &rej.Pattern, &rej.MatchedPath, &rej.RejectedAt); err != nil {
+			return nil, fmt.Errorf("load file rejects: %w", err)
+		}
+
+		rejects = append(rejects, rej)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("load file rejects: %w", err)
+	}
+
+	return rejects, nil
+}
+
+func (r *Repository) RejectFile(watchID string, rej watcher.FileReject) error {
+	_, err := r.db.Exec(`
+		INSERT INTO watch_file_rejects (watch_id, source, external_id, title, pattern, matched_path, rejected_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (watch_id, source, external_id) DO UPDATE SET
+			title = excluded.title,
+			pattern = excluded.pattern,
+			matched_path = excluded.matched_path,
+			rejected_at = excluded.rejected_at
+	`, watchID, rej.Source, rej.ExternalID, rej.Title, rej.Pattern, rej.MatchedPath, time.Now().UTC())
+	if err != nil {
+		return fmt.Errorf("reject file: %w", err)
 	}
 
 	return nil

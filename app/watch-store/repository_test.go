@@ -377,3 +377,104 @@ func TestReviveRestampsCreatedAt(t *testing.T) {
 	require.NoError(t, err)
 	assert.WithinDuration(t, time.Now(), revived.CreatedAt, time.Minute, "a revive is a create, so the pending grace restarts")
 }
+
+func TestExcludeFilesRegexRoundTrip(t *testing.T) {
+	repo := newTestRepo(t)
+	w := testWatch()
+	w.ExcludeFilesRegex = `(?i)\.(exe|iso)$`
+	require.NoError(t, repo.Create(w))
+
+	got, err := repo.GetByID(w.ID)
+	require.NoError(t, err)
+	assert.Equal(t, w.ExcludeFilesRegex, got.ExcludeFilesRegex)
+
+	w.ExcludeFilesRegex = `(?i)\.exe$`
+	require.NoError(t, repo.Update(w))
+
+	got, err = repo.GetByID(w.ID)
+	require.NoError(t, err)
+	assert.Equal(t, `(?i)\.exe$`, got.ExcludeFilesRegex)
+	assert.Equal(t, 2, got.Rev)
+
+	all, err := repo.GetAll()
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	assert.Equal(t, `(?i)\.exe$`, all[0].ExcludeFilesRegex)
+}
+
+func TestExistingWatchRowGetsEmptyFilePattern(t *testing.T) {
+	repo := newTestRepo(t)
+
+	_, err := repo.db.Exec(`INSERT INTO watches (id, queries) VALUES ('old', '[]')`)
+	require.NoError(t, err)
+
+	got, err := repo.GetByID("old")
+	require.NoError(t, err)
+	assert.Empty(t, got.ExcludeFilesRegex)
+}
+
+func TestRejectFileUpsertReplacesPatternAndPath(t *testing.T) {
+	repo := newTestRepo(t)
+	rej := watcher.FileReject{Source: "jackett", ExternalID: "host/1", Title: "Fake", Pattern: `\.exe$`, MatchedPath: "a.exe"}
+
+	require.NoError(t, repo.RejectFile("w", rej))
+
+	rej.Pattern = `\.iso$`
+	rej.MatchedPath = "b.iso"
+	rej.Title = "Fake 2"
+	require.NoError(t, repo.RejectFile("w", rej))
+
+	got, err := repo.FileRejects("w")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, `\.iso$`, got[0].Pattern)
+	assert.Equal(t, "b.iso", got[0].MatchedPath)
+	assert.Equal(t, "Fake 2", got[0].Title)
+	assert.False(t, got[0].RejectedAt.IsZero())
+}
+
+func TestFileRejectsNewestFirstAndPerWatch(t *testing.T) {
+	repo := newTestRepo(t)
+
+	for _, id := range []string{"1", "2", "3"} {
+		require.NoError(t, repo.RejectFile("w", watcher.FileReject{Source: "extto", ExternalID: id, Title: id, Pattern: "p", MatchedPath: id}))
+	}
+	require.NoError(t, repo.RejectFile("other", watcher.FileReject{Source: "extto", ExternalID: "9", Title: "9", Pattern: "p", MatchedPath: "9"}))
+
+	got, err := repo.FileRejects("w")
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	assert.Equal(t, "3", got[0].ExternalID)
+	assert.Equal(t, "1", got[2].ExternalID)
+
+	none, err := repo.FileRejects("missing")
+	require.NoError(t, err)
+	assert.Empty(t, none)
+}
+
+func TestNewRepositoryWithoutRejectsTable(t *testing.T) {
+	db := newTestDB(t)
+	_, err := migrations.Apply(db.DB())
+	require.NoError(t, err)
+
+	_, err = db.Exec(`DROP TABLE watch_file_rejects`)
+	require.NoError(t, err)
+
+	_, err = NewRepository(db)
+
+	require.ErrorIs(t, err, ErrSchemaNotInitialised)
+}
+
+func TestNewRepositoryWithoutFilePatternColumn(t *testing.T) {
+	db := newTestDB(t)
+	_, err := migrations.Apply(db.DB())
+	require.NoError(t, err)
+
+	_, err = db.Exec(`ALTER TABLE watches DROP COLUMN exclude_files_regex`)
+	require.NoError(t, err)
+
+	_, err = NewRepository(db)
+
+	require.ErrorIs(t, err, ErrSchemaNotInitialised)
+	assert.Contains(t, err.Error(), "exclude_files_regex")
+}

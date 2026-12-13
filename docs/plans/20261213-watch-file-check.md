@@ -161,13 +161,13 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/watch-store/repository.go`
 - Modify: `app/watch-store/repository_test.go`
 
-- [ ] add the migration from Technical Details (Up adds the column and the table; Down drops the table and the column)
-- [ ] add `ExcludeFilesRegex` to `watcher.Watch` and a `FileReject` type in the watcher package (`Source`, `ExternalID`, `Title`, `Pattern`, `MatchedPath`, `RejectedAt`)
-- [ ] repository: read and write `exclude_files_regex` everywhere `exclude_regex` is handled (create, update, scans, `requiredColumns`)
-- [ ] repository: add `watch_file_rejects` to the table loop of `verifySchema` and its columns to `requiredColumns`
-- [ ] repository: `FileRejects(watchID string) ([]watcher.FileReject, error)` ordered by `rejected_at` descending, and `RejectFile(watchID string, r watcher.FileReject) error` as an upsert. Nothing calls them yet; the engine interface changes in task 3
-- [ ] tests: round-trip of the new field through create/update/get; update bumps `rev`; reject upsert replaces pattern and path; newest first; rejects of one watch are not returned for another; migration applies on an existing database with watches; schema verification fails without the new table
-- [ ] run tests - must pass before task 2
+- [x] add the migration from Technical Details (Up adds the column and the table; Down drops the table and the column)
+- [x] add `ExcludeFilesRegex` to `watcher.Watch` and a `FileReject` type in the watcher package (`Source`, `ExternalID`, `Title`, `Pattern`, `MatchedPath`, `RejectedAt`)
+- [x] repository: read and write `exclude_files_regex` everywhere `exclude_regex` is handled (create, update, scans, `requiredColumns`)
+- [x] repository: add `watch_file_rejects` to the table loop of `verifySchema` and its columns to `requiredColumns`
+- [x] repository: `FileRejects(watchID string) ([]watcher.FileReject, error)` ordered by `rejected_at` descending, and `RejectFile(watchID string, r watcher.FileReject) error` as an upsert. Nothing calls them yet; the engine interface changes in task 3
+- [x] tests: round-trip of the new field through create/update/get; update bumps `rev`; reject upsert replaces pattern and path; newest first; rejects of one watch are not returned for another; migration applies on an existing database with watches; schema verification fails without the new table
+- [x] run tests - must pass before task 2 (golangci-lint not installed for active Go version; gofmt and go test -race pass)
 
 ### Task 2: Metadata lookup in the qBittorrent client
 
