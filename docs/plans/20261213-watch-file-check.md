@@ -223,9 +223,9 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/main.go`
 - Modify: `app/main_test.go` if it builds the engine
 
-- [ ] pass `dClient` as the file lister and `sources.extto` as the magnet resolver into `watcher.EngineDeps`; keep a nil interface, not a typed nil pointer, when ext.to is disabled
-- [ ] tests: the existing main/wiring tests still pass; a nil ext.to source leaves the resolver nil
-- [ ] run tests - must pass before task 7
+- [x] pass `dClient` as the file lister and `sources.extto` as the magnet resolver into `watcher.EngineDeps`; keep a nil interface, not a typed nil pointer, when ext.to is disabled
+- [x] tests: the existing main/wiring tests still pass; a nil ext.to source leaves the resolver nil
+- [x] run tests - must pass before task 7
 
 ### Task 7: Verify acceptance criteria
 

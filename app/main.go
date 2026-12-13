@@ -136,12 +136,14 @@ func run(cfg *config.Config) error {
 
 	publisher := watcher.NewPublisher(watcher.PublisherOptions{Transport: notifier})
 
-	engine := watcher.NewEngine(watcher.EngineDeps{
-		Sources:   sources.list,
+	engineDeps := watcher.EngineDeps{
 		Store:     watchRepo,
 		Publisher: publisher,
 		Messages:  messagesForSend,
-	})
+		Files:     dClient,
+	}
+	sources.applyTo(&engineDeps)
+	engine := watcher.NewEngine(engineDeps)
 
 	sweeper := downloads.NewSweeper(downloads.SweeperDeps{
 		Store:    downloadRepo,
@@ -254,6 +256,15 @@ type watchSolver interface {
 type watchSourceSet struct {
 	list  []watcher.SearchSource
 	extto *watcher.ExttoSource
+}
+
+// applyTo wires the sources into the engine. A typed nil in the Magnets field would pass the
+// engine's nil check and panic on the first magnet call, so a disabled ext.to leaves it unset.
+func (s watchSourceSet) applyTo(deps *watcher.EngineDeps) {
+	deps.Sources = s.list
+	if s.extto != nil {
+		deps.Magnets = s.extto
+	}
 }
 
 // watcherSources builds the sources every watch is run against. A missing Jackett api key or
