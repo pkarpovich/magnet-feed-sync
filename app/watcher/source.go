@@ -11,13 +11,24 @@ type Watch struct {
 	Sources      []string
 	IncludeRegex string
 	ExcludeRegex string
-	Rev          int
-	CreatedAt    time.Time
-	SeededAt     *time.Time
-	ExpiresAt    *time.Time
-	DisabledAt   *time.Time
-	LastRunAt    *time.Time
-	LastStatus   string
+	// matched against every file path of a new result before it is published
+	ExcludeFilesRegex string
+	Rev               int
+	CreatedAt         time.Time
+	SeededAt          *time.Time
+	ExpiresAt         *time.Time
+	DisabledAt        *time.Time
+	LastRunAt         *time.Time
+	LastStatus        string
+}
+
+type FileReject struct {
+	Source      string
+	ExternalID  string
+	Title       string
+	Pattern     string
+	MatchedPath string
+	RejectedAt  time.Time
 }
 
 type SearchResult struct {

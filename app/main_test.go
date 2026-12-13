@@ -88,6 +88,20 @@ func TestDegradedNoSolver(t *testing.T) {
 	assert.Nil(t, set.extto)
 }
 
+func TestApplyToEngineDeps(t *testing.T) {
+	cfg := &config.Config{Jackett: config.JackettConfig{URL: "http://jackett:9117", APIKey: "k"}}
+
+	var withExtto watcher.EngineDeps
+	watcherSources(cfg, stubSolver{}).applyTo(&withExtto)
+	assert.Len(t, withExtto.Sources, 2)
+	assert.NotNil(t, withExtto.Magnets)
+
+	var without watcher.EngineDeps
+	watcherSources(cfg, nil).applyTo(&without)
+	assert.Len(t, without.Sources, 1)
+	assert.True(t, without.Magnets == nil)
+}
+
 func TestDegradedNoNATS(t *testing.T) {
 	notifier := notify.NewClient(notify.Options{URL: ""})
 	require.NotNil(t, notifier)

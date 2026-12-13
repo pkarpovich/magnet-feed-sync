@@ -165,7 +165,7 @@ at all, so the interval is a latency choice rather than a load one.
 A **watch** is a saved hunt for a release that does not exist yet: a list of queries, a set of sources
 (`jackett`, `extto`), an `include_regex`, an `exclude_regex`, and the set of releases it has already
 announced. Every `WATCH_CRON` tick searches each source for each query, merges and dedups the results,
-applies the two regexes, and diffs what is left against the seen set. A non-empty diff is published to
+applies the two title regexes (and, when `exclude_files_regex` is set, checks each new result's file list), and diffs what is left against the seen set. A non-empty diff is published to
 NATS (`tuclaw.releases.found.<watch_id>`) and mirrored to the admin Telegram channel.
 
 The watcher **never downloads anything** — it notifies. Indexers only index the title, so verification and
@@ -183,7 +183,7 @@ curl -X POST http://localhost:8080/api/watches -d '{
 ```
 
 - The id becomes a NATS subject token, so it must match `^[a-z0-9_-]+$`. At least one non-empty query is
-  required, both regexes must compile, and source names must be known — each failure is a 400 with a
+  required, all regexes must compile, and source names must be known — each failure is a 400 with a
   specific message; a duplicate id is a 409.
 - `sources` is optional and defaults to **every** known source (`jackett`, `extto`). The names are checked
   against a static list, not against what is actually running, so a source disabled at startup (no
@@ -200,10 +200,28 @@ curl -X POST http://localhost:8080/api/watches -d '{
 - Publishing happens **before** marking seen. A crash between the two costs one duplicate notification;
   the reverse would lose the release permanently and silently.
 - The NATS payload is
-  `{"watch_id":…,"watch_rev":…,"found_at":…,"total":…,"matched":…,"new_total":…,"new":[{"source","id","title"}]}`.
+  `{"watch_id":…,"watch_rev":…,"found_at":…,"total":…,"matched":…,"new_total":…,"new":[{"source","id","title"[,"unverified":true]}]}`.
   The `new` list is capped (and trimmed further to fit 8 KiB), while `new_total` is the size of the whole
   delta — every item of which is marked seen, so `new_total > len(new)` is the only way a consumer can
   tell that releases beyond the cap existed. `found_at` is RFC3339 in UTC.
+- `exclude_files_regex` (optional, empty means no check) is a pattern matched against every file path of a
+  new result's torrent, exactly as qBittorrent reports it. Fake releases copy the real title but hold an
+  executable or a disk image and no video, so a title regex cannot tell them apart. Before publishing, the
+  watcher asks qBittorrent for the file list (metadata only, nothing is downloaded) and drops the result
+  when any path matches. The service has no built-in rule: the pattern comes from the consumer, per
+  watch, e.g. `(?i)\.(exe|msi|scr|lnk|bat|iso)$`. It must compile (else 400); on `PATCH` an omitted field
+  keeps the value and `""` clears it; `POST /api/search` refuses it with 400. The seed cycle is not
+  inspected.
+- A dropped result is **not** written to `watch_seen`. It is stored in a separate reject list together with
+  the pattern that dropped it, so it is dropped again on later cycles without a qBittorrent call, and is
+  inspected again once the pattern changes. `GET /api/watches/{id}` returns it as `file_rejects`
+  (`source`, `id`, `title`, `pattern`, `matched_path`, `rejected_at`), newest first. It is a history: a
+  row stays after the pattern is cleared or changed until a later inspection replaces it.
+- A result that could not be inspected (no magnet or `.torrent` link to ask about, qBittorrent error,
+  timeout, or the per-cycle cap) is never held back, since search results can vanish before the next
+  cycle. It is published with `"unverified": true` on its `new` item; the key is absent on verified
+  items. Read it as "not checked". Limits: at most 10 lookups per watcher cycle across all watches, 45 s
+  for each.
 - A source failure is never silence: it lands in the watch's `last_status` and turns `/api/health`
   `degraded`. A partial run can still publish what it did find.
 - `DELETE` is a soft delete, and a watch past its `expires_at` is skipped and disabled on the next cycle.
@@ -230,6 +248,9 @@ the same code over the same stored parameters, so what you see cannot drift from
 - `magnet` is resolved on demand for `extto` rows only, and only for rows that passed the filters. A
   per-item failure sets `magnet_error` (`extto magnet resolver is not configured` when `FLARESOLVERR_URL`
   is unset) and never fails the request.
+- The preview is **pre-inspection**: it never calls qBittorrent. A result dropped by `exclude_files_regex`
+  is not in `watch_seen`, so the preview lists it as `new` on every call. The `new` flag is also not a way
+  to recover results cut from a payload by the 10-item / 8 KiB limit.
 - `POST /api/search` answers with an empty `watch_id` and flags every matched item `new`, since an ad-hoc
   search has no seen set.
 

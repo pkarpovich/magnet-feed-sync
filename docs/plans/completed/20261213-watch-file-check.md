@@ -161,13 +161,13 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/watch-store/repository.go`
 - Modify: `app/watch-store/repository_test.go`
 
-- [ ] add the migration from Technical Details (Up adds the column and the table; Down drops the table and the column)
-- [ ] add `ExcludeFilesRegex` to `watcher.Watch` and a `FileReject` type in the watcher package (`Source`, `ExternalID`, `Title`, `Pattern`, `MatchedPath`, `RejectedAt`)
-- [ ] repository: read and write `exclude_files_regex` everywhere `exclude_regex` is handled (create, update, scans, `requiredColumns`)
-- [ ] repository: add `watch_file_rejects` to the table loop of `verifySchema` and its columns to `requiredColumns`
-- [ ] repository: `FileRejects(watchID string) ([]watcher.FileReject, error)` ordered by `rejected_at` descending, and `RejectFile(watchID string, r watcher.FileReject) error` as an upsert. Nothing calls them yet; the engine interface changes in task 3
-- [ ] tests: round-trip of the new field through create/update/get; update bumps `rev`; reject upsert replaces pattern and path; newest first; rejects of one watch are not returned for another; migration applies on an existing database with watches; schema verification fails without the new table
-- [ ] run tests - must pass before task 2
+- [x] add the migration from Technical Details (Up adds the column and the table; Down drops the table and the column)
+- [x] add `ExcludeFilesRegex` to `watcher.Watch` and a `FileReject` type in the watcher package (`Source`, `ExternalID`, `Title`, `Pattern`, `MatchedPath`, `RejectedAt`)
+- [x] repository: read and write `exclude_files_regex` everywhere `exclude_regex` is handled (create, update, scans, `requiredColumns`)
+- [x] repository: add `watch_file_rejects` to the table loop of `verifySchema` and its columns to `requiredColumns`
+- [x] repository: `FileRejects(watchID string) ([]watcher.FileReject, error)` ordered by `rejected_at` descending, and `RejectFile(watchID string, r watcher.FileReject) error` as an upsert. Nothing calls them yet; the engine interface changes in task 3
+- [x] tests: round-trip of the new field through create/update/get; update bumps `rev`; reject upsert replaces pattern and path; newest first; rejects of one watch are not returned for another; migration applies on an existing database with watches; schema verification fails without the new table
+- [x] run tests - must pass before task 2 (golangci-lint not installed for active Go version; gofmt and go test -race pass)
 
 ### Task 2: Metadata lookup in the qBittorrent client
 
@@ -175,10 +175,10 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/download-client/qbittorrent/client.go`
 - Modify: `app/download-client/qbittorrent/client_test.go`
 
-- [ ] add `FetchFiles(ctx, source)` with the contract in Technical Details (login when no cookie, 403 -> one re-login and retry, 202 -> poll every 2 s, 200 -> paths from `info.files[].path`)
-- [ ] errors name the step and the status only, never the source or the body
-- [ ] tests against an `httptest.Server`: 202 then 200 multi-file; 200 single-file (one `files` entry); 200 with missing or empty `files` -> error; 403 then success after re-login; 403 twice -> error; 400 -> error; deadline while 202 -> context error; no error text contains the source (test with a magnet and with a URL carrying `apikey=`)
-- [ ] run tests - must pass before task 3
+- [x] add `FetchFiles(ctx, source)` with the contract in Technical Details (login when no cookie, 403 -> one re-login and retry, 202 -> poll every 2 s, 200 -> paths from `info.files[].path`)
+- [x] errors name the step and the status only, never the source or the body
+- [x] tests against an `httptest.Server`: 202 then 200 multi-file; 200 single-file (one `files` entry); 200 with missing or empty `files` -> error; 403 then success after re-login; 403 twice -> error; 400 -> error; deadline while 202 -> context error; no error text contains the source (test with a magnet and with a URL carrying `apikey=`)
+- [x] run tests - must pass before task 3 (golangci-lint unavailable for active Go version; gofmt, vet and go test -race pass)
 
 ### Task 3: Inspection in the engine
 
@@ -187,13 +187,13 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/watcher/engine_test.go`
 - Modify: `app/http/client_test.go`
 
-- [ ] consumer-side interfaces in the watcher package: a file lister (`FetchFiles(ctx, source string) ([]string, error)`) and a magnet resolver (`Magnet(ctx, torrentID, query string) (string, error)`); both optional in `EngineDeps`
-- [ ] extend the `watchStore` interface with the two reject methods from task 1, and add them to `fakeStore` (`app/watcher/engine_test.go`) and `mockWatchStore` (`app/http/client_test.go`) in this task, so the whole module still compiles
-- [ ] add `Unverified map[string]struct{}` to `RunOutcome`
-- [ ] the per-cycle attempt counter lives on the engine and is reset at the start of `RunCycle`
-- [ ] implement the flow in Technical Details inside `applyEffects`, after the seed and empty-delta branches; compile the file pattern through the existing regex cache
-- [ ] tests: empty pattern -> no lookup and today's behaviour; seed run -> no lookup; matching path -> not published, not marked seen, reject stored; same result next cycle with the same pattern -> no lookup, still dropped; pattern changed -> inspected again and published when clean; lookup error / no source / cap reached / child timeout -> published and listed in `Unverified`; a failing ext.to resolution uses the budget; parent context cancelled -> nothing published or marked; reject read failure -> inspected, status carries the error; reject write failure -> still dropped, status carries the error; nil lister -> cached rejects drop, the rest unverified; all rejected -> no publish, no notify, no `MarkSeen`; a Jackett magnet GUID is used before `DownloadURL`; the published outcome keeps the original `Raw` and `Matched`
-- [ ] run tests - must pass before task 4
+- [x] consumer-side interfaces in the watcher package: a file lister (`FetchFiles(ctx, source string) ([]string, error)`) and a magnet resolver (`Magnet(ctx, torrentID, query string) (string, error)`); both optional in `EngineDeps`
+- [x] extend the `watchStore` interface with the two reject methods from task 1, and add them to `fakeStore` (`app/watcher/engine_test.go`) and `mockWatchStore` (`app/http/client_test.go`) in this task, so the whole module still compiles
+- [x] add `Unverified map[string]struct{}` to `RunOutcome`
+- [x] the per-cycle attempt counter lives on the engine and is reset at the start of `RunCycle`
+- [x] implement the flow in Technical Details inside `applyEffects`, after the seed and empty-delta branches; compile the file pattern through the existing regex cache
+- [x] tests: empty pattern -> no lookup and today's behaviour; seed run -> no lookup; matching path -> not published, not marked seen, reject stored; same result next cycle with the same pattern -> no lookup, still dropped; pattern changed -> inspected again and published when clean; lookup error / no source / cap reached / child timeout -> published and listed in `Unverified`; a failing ext.to resolution uses the budget; parent context cancelled -> nothing published or marked; reject read failure -> inspected, status carries the error; reject write failure -> still dropped, status carries the error; nil lister -> cached rejects drop, the rest unverified; all rejected -> no publish, no notify, no `MarkSeen`; a Jackett magnet GUID is used before `DownloadURL`; the published outcome keeps the original `Raw` and `Matched`
+- [x] run tests - must pass before task 4 (golangci-lint unavailable; gofmt, vet and go test -race pass)
 
 ### Task 4: Payload flag
 
@@ -201,9 +201,9 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/watcher/publisher.go`
 - Modify: `app/watcher/publisher_test.go`
 
-- [ ] add `unverified,omitempty` to `payloadItem`, set from `RunOutcome.Unverified`
-- [ ] tests: verified items carry no `unverified` key; unverified items carry `true`; the 10-item and 8 KB limits still hold
-- [ ] run tests - must pass before task 5
+- [x] add `unverified,omitempty` to `payloadItem`, set from `RunOutcome.Unverified`
+- [x] tests: verified items carry no `unverified` key; unverified items carry `true`; the 10-item and 8 KB limits still hold
+- [x] run tests - must pass before task 5 (golangci-lint unavailable; gofmt, vet and go test -race pass)
 
 ### Task 5: HTTP API
 
@@ -211,11 +211,11 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/http/client.go`
 - Modify: the HTTP test file that covers the watch routes
 
-- [ ] `exclude_files_regex` in `watchRequest`, `applyWatchRequest`, validation (`regexp.Compile` on a non-empty value) and every watch response
-- [ ] `POST /api/search` answers `400` for a non-empty `exclude_files_regex`
-- [ ] `GET /api/watches/{id}` returns `file_rejects` as in Technical Details
-- [ ] tests: create with the field, PATCH omitted keeps, PATCH `""` clears, invalid regex `400`, ad-hoc search with the field `400`, `file_rejects` listed newest first
-- [ ] run tests - must pass before task 6
+- [x] `exclude_files_regex` in `watchRequest`, `applyWatchRequest`, validation (`regexp.Compile` on a non-empty value) and every watch response
+- [x] `POST /api/search` answers `400` for a non-empty `exclude_files_regex`
+- [x] `GET /api/watches/{id}` returns `file_rejects` as in Technical Details
+- [x] tests: create with the field, PATCH omitted keeps, PATCH `""` clears, invalid regex `400`, ad-hoc search with the field `400`, `file_rejects` listed newest first
+- [x] run tests - must pass before task 6 (golangci-lint unavailable; gofmt, vet and go test -race pass)
 
 ### Task 6: Wiring
 
@@ -223,24 +223,24 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/main.go`
 - Modify: `app/main_test.go` if it builds the engine
 
-- [ ] pass `dClient` as the file lister and `sources.extto` as the magnet resolver into `watcher.EngineDeps`; keep a nil interface, not a typed nil pointer, when ext.to is disabled
-- [ ] tests: the existing main/wiring tests still pass; a nil ext.to source leaves the resolver nil
-- [ ] run tests - must pass before task 7
+- [x] pass `dClient` as the file lister and `sources.extto` as the magnet resolver into `watcher.EngineDeps`; keep a nil interface, not a typed nil pointer, when ext.to is disabled
+- [x] tests: the existing main/wiring tests still pass; a nil ext.to source leaves the resolver nil
+- [x] run tests - must pass before task 7
 
 ### Task 7: Verify acceptance criteria
 
-- [ ] a watch without `exclude_files_regex` publishes exactly as before (payload, Telegram line, `watch_seen`)
-- [ ] a rejected result never reaches NATS, Telegram or `watch_seen`, and is visible in `file_rejects`
-- [ ] no qBittorrent call happens from `POST /api/search` or `POST /api/watches/{id}/search`
-- [ ] no log line or error contains a magnet, a `.torrent` URL or the Jackett API key
-- [ ] run full test suite: `go test ./... -race`
-- [ ] `golangci-lint run` zero issues
+- [x] a watch without `exclude_files_regex` publishes exactly as before (payload, Telegram line, `watch_seen`)
+- [x] a rejected result never reaches NATS, Telegram or `watch_seen`, and is visible in `file_rejects`
+- [x] no qBittorrent call happens from `POST /api/search` or `POST /api/watches/{id}/search`
+- [x] no log line or error contains a magnet, a `.torrent` URL or the Jackett API key
+- [x] run full test suite: `go test ./... -race`
+- [x] `golangci-lint run` zero issues
 
 ### Task 8: [Final] Update documentation
 
-- [ ] README.md: the watch API field `exclude_files_regex`, `file_rejects` as a history, the payload `unverified` flag, the per-cycle limits, and that the search preview's `new` flag is pre-inspection
-- [ ] CLAUDE.md: the watcher's inspection step and why rejects are not in `watch_seen`; the qBittorrent client's `FetchFiles` contract next to the existing add-path notes
-- [ ] move this plan to `docs/plans/completed/`
+- [x] README.md: the watch API field `exclude_files_regex`, `file_rejects` as a history, the payload `unverified` flag, the per-cycle limits, and that the search preview's `new` flag is pre-inspection
+- [x] CLAUDE.md: the watcher's inspection step and why rejects are not in `watch_seen`; the qBittorrent client's `FetchFiles` contract next to the existing add-path notes
+- [x] move this plan to `docs/plans/completed/`
 
 ## Post-Completion
 

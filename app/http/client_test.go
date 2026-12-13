@@ -1597,18 +1597,20 @@ func TestSetFileLocationStoreFailureIsAnError(t *testing.T) {
 // the engine share one instance, which is what lets TestCronAndEndpointAgree run a cycle and
 // then an endpoint against the same state.
 type mockWatchStore struct {
-	watches   map[string]*watcher.Watch
-	order     []string
-	seen      []watch_store.SeenRow
-	marked    map[string]map[string]watcher.SearchResult
-	statuses  map[string]string
-	disabled  []string
-	revived   []string
-	createErr error
-	updateErr error
-	getAllErr error
-	seenErr   error
-	cycleErr  error
+	watches    map[string]*watcher.Watch
+	order      []string
+	seen       []watch_store.SeenRow
+	marked     map[string]map[string]watcher.SearchResult
+	statuses   map[string]string
+	disabled   []string
+	revived    []string
+	createErr  error
+	updateErr  error
+	getAllErr  error
+	seenErr    error
+	rejects    []watcher.FileReject
+	rejectsErr error
+	cycleErr   error
 }
 
 func newMockWatchStore(watches ...*watcher.Watch) *mockWatchStore {
@@ -1764,6 +1766,14 @@ func (m *mockWatchStore) MarkSeeded(id string) error {
 		w.SeededAt = &now
 	}
 
+	return nil
+}
+
+func (m *mockWatchStore) FileRejects(string) ([]watcher.FileReject, error) {
+	return m.rejects, m.rejectsErr
+}
+
+func (m *mockWatchStore) RejectFile(string, watcher.FileReject) error {
 	return nil
 }
 
@@ -3107,4 +3117,95 @@ func TestHandleUpdateFile_StoreError(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.Equal(t, map[string]any{"isError": true, "error": "failed to update file: update task settings: disk full"}, decodeBody(t, w))
+}
+
+func TestCreateWatchWithExcludeFilesRegex(t *testing.T) {
+	store := newMockWatchStore()
+	body := `{"id":"files","queries":["x"],"exclude_files_regex":"(?i)\\.exe$"}`
+	w := httptest.NewRecorder()
+
+	newWatchClient(store).handleCreateWatch(w, newWatchRequest(http.MethodPost, "/api/watches", body))
+
+	require.Equal(t, http.StatusCreated, w.Code)
+	assert.Equal(t, `(?i)\.exe$`, decodeWatch(t, w).ExcludeFilesRegex)
+	assert.Equal(t, `(?i)\.exe$`, store.watches["files"].ExcludeFilesRegex)
+}
+
+func TestCreateWatchInvalidExcludeFilesRegex(t *testing.T) {
+	w := httptest.NewRecorder()
+
+	body := `{"id":"files","queries":["x"],"exclude_files_regex":"(unclosed"}`
+	newWatchClient(newMockWatchStore()).handleCreateWatch(w, newWatchRequest(http.MethodPost, "/api/watches", body))
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "invalid exclude_files_regex")
+}
+
+func TestUpdateWatchExcludeFilesRegex(t *testing.T) {
+	watch := acceptanceWatch()
+	watch.ExcludeFilesRegex = `\.iso$`
+	store := newMockWatchStore(watch)
+	client := newWatchClient(store)
+
+	w := httptest.NewRecorder()
+	client.handleUpdateWatch(w, watchByID(http.MethodPatch, "one-night-only-en", `{"queries":["x"]}`))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, `\.iso$`, decodeWatch(t, w).ExcludeFilesRegex)
+
+	w = httptest.NewRecorder()
+	client.handleUpdateWatch(w, watchByID(http.MethodPatch, "one-night-only-en", `{"exclude_files_regex":""}`))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Empty(t, decodeWatch(t, w).ExcludeFilesRegex)
+
+	w = httptest.NewRecorder()
+	client.handleUpdateWatch(w, watchByID(http.MethodPatch, "one-night-only-en", `{"exclude_files_regex":"("}`))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestAdHocSearchRejectsExcludeFilesRegex(t *testing.T) {
+	store := newMockWatchStore()
+	source := &scriptedSource{name: "jackett"}
+	w := httptest.NewRecorder()
+
+	body := `{"queries":["x"],"sources":["jackett"],"exclude_files_regex":"\\.exe$"}`
+	newSearchClient(store, newSearchEngine(store, source, &mockPublisher{}), nil).
+		handleSearch(w, newWatchRequest(http.MethodPost, "/api/search", body))
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, 0, source.calls)
+
+	w = httptest.NewRecorder()
+	body = `{"queries":["x"],"sources":["jackett"],"exclude_files_regex":""}`
+	newSearchClient(store, newSearchEngine(store, source, &mockPublisher{}), nil).
+		handleSearch(w, newWatchRequest(http.MethodPost, "/api/search", body))
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestGetWatchListsFileRejects(t *testing.T) {
+	store := newMockWatchStore(acceptanceWatch())
+	newer := time.Now().UTC()
+	store.rejects = []watcher.FileReject{
+		{Source: "jackett", ExternalID: "2", Title: "new", Pattern: `\.exe$`, MatchedPath: "a/setup.exe", RejectedAt: newer},
+		{Source: "extto", ExternalID: "1", Title: "old", Pattern: `\.iso$`, MatchedPath: "disc.iso", RejectedAt: newer.Add(-time.Hour)},
+	}
+	w := httptest.NewRecorder()
+
+	newWatchClient(store).handleWatch(w, watchByID(http.MethodGet, "one-night-only-en", ""))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	resp := decodeWatch(t, w)
+	require.Len(t, resp.FileRejects, 2)
+	assert.Equal(t, "2", resp.FileRejects[0].ID)
+	assert.Equal(t, "a/setup.exe", resp.FileRejects[0].MatchedPath)
+	assert.Equal(t, `\.iso$`, resp.FileRejects[1].Pattern)
+}
+
+func TestGetWatchFileRejectsFailure(t *testing.T) {
+	store := newMockWatchStore(acceptanceWatch())
+	store.rejectsErr = errors.New("db is down")
+	w := httptest.NewRecorder()
+
+	newWatchClient(store).handleWatch(w, watchByID(http.MethodGet, "one-night-only-en", ""))
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }

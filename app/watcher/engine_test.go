@@ -88,6 +88,10 @@ type fakeStore struct {
 	seenKeysErr error
 	markSeenErr error
 	cycleErr    error
+
+	rejects       map[string][]FileReject
+	rejectsErr    error
+	rejectFileErr error
 }
 
 func newFakeStore(watches ...*Watch) *fakeStore {
@@ -171,6 +175,41 @@ func (s *fakeStore) RecordRun(watchID, status string) error {
 
 	s.statuses[watchID] = status
 	s.runs[watchID]++
+
+	return nil
+}
+
+func (s *fakeStore) FileRejects(watchID string) ([]FileReject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.rejectsErr != nil {
+		return nil, s.rejectsErr
+	}
+
+	return append([]FileReject(nil), s.rejects[watchID]...), nil
+}
+
+func (s *fakeStore) RejectFile(watchID string, r FileReject) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.rejectFileErr != nil {
+		return s.rejectFileErr
+	}
+
+	if s.rejects == nil {
+		s.rejects = make(map[string][]FileReject)
+	}
+
+	for i, existing := range s.rejects[watchID] {
+		if existing.Source == r.Source && existing.ExternalID == r.ExternalID {
+			s.rejects[watchID][i] = r
+
+			return nil
+		}
+	}
+	s.rejects[watchID] = append(s.rejects[watchID], r)
 
 	return nil
 }

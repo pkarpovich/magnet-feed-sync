@@ -91,16 +91,20 @@ type payloadItem struct {
 	Source string `json:"source"`
 	ID     string `json:"id"`
 	Title  string `json:"title"`
+
+	Unverified bool `json:"unverified,omitempty"`
 }
 
 // identity and delta only: search parameters here would drift from what the engine evaluated
 func (p *Publisher) payload(w Watch, o RunOutcome) ([]byte, error) {
 	items := make([]payloadItem, 0, len(o.New))
 	for _, result := range o.New {
+		_, unverified := o.Unverified[result.SeenKey()]
 		items = append(items, payloadItem{
-			Source: result.Source,
-			ID:     result.ExternalID,
-			Title:  result.Title,
+			Source:     result.Source,
+			ID:         result.ExternalID,
+			Title:      result.Title,
+			Unverified: unverified,
 		})
 	}
 	if len(items) > maxPayloadItems {

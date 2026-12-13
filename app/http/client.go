@@ -79,6 +79,7 @@ type watchStore interface {
 	GetByID(id string) (*watcher.Watch, error)
 	WatchesForCycle() ([]*watcher.Watch, error)
 	SeenRows(watchID string) ([]watch_store.SeenRow, error)
+	FileRejects(watchID string) ([]watcher.FileReject, error)
 }
 
 type searchEngine interface {
@@ -819,12 +820,14 @@ const watchIDPatternSource = `^[a-z0-9_-]+$`
 var watchIDPattern = regexp.MustCompile(watchIDPatternSource)
 
 type watchRequest struct {
-	ID           string     `json:"id"`
-	Queries      []string   `json:"queries"`
-	Sources      []string   `json:"sources"`
-	IncludeRegex *string    `json:"include_regex"`
-	ExcludeRegex *string    `json:"exclude_regex"`
-	ExpiresAt    *time.Time `json:"expires_at"`
+	ID           string   `json:"id"`
+	Queries      []string `json:"queries"`
+	Sources      []string `json:"sources"`
+	IncludeRegex *string  `json:"include_regex"`
+	ExcludeRegex *string  `json:"exclude_regex"`
+	// matched against the torrent's file paths before publishing; empty means no check
+	ExcludeFilesRegex *string    `json:"exclude_files_regex"`
+	ExpiresAt         *time.Time `json:"expires_at"`
 }
 
 const (
@@ -835,20 +838,31 @@ const (
 )
 
 type watchResponse struct {
-	ID           string     `json:"id"`
-	State        string     `json:"state"`
-	Queries      []string   `json:"queries"`
-	Sources      []string   `json:"sources"`
-	IncludeRegex string     `json:"include_regex"`
-	ExcludeRegex string     `json:"exclude_regex"`
-	Rev          int        `json:"rev"`
-	SeededAt     *time.Time `json:"seeded_at"`
-	ExpiresAt    *time.Time `json:"expires_at"`
+	ID                string     `json:"id"`
+	State             string     `json:"state"`
+	Queries           []string   `json:"queries"`
+	Sources           []string   `json:"sources"`
+	IncludeRegex      string     `json:"include_regex"`
+	ExcludeRegex      string     `json:"exclude_regex"`
+	ExcludeFilesRegex string     `json:"exclude_files_regex"`
+	Rev               int        `json:"rev"`
+	SeededAt          *time.Time `json:"seeded_at"`
+	ExpiresAt         *time.Time `json:"expires_at"`
 	// without this a disabled watch reads exactly like a healthy one that finds nothing
-	DisabledAt *time.Time      `json:"disabled_at"`
-	LastRunAt  *time.Time      `json:"last_run_at"`
-	LastStatus string          `json:"last_status"`
-	Seen       []watchSeenItem `json:"seen,omitempty"`
+	DisabledAt  *time.Time       `json:"disabled_at"`
+	LastRunAt   *time.Time       `json:"last_run_at"`
+	LastStatus  string           `json:"last_status"`
+	Seen        []watchSeenItem  `json:"seen,omitempty"`
+	FileRejects []fileRejectItem `json:"file_rejects,omitempty"`
+}
+
+type fileRejectItem struct {
+	Source      string    `json:"source"`
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Pattern     string    `json:"pattern"`
+	MatchedPath string    `json:"matched_path"`
+	RejectedAt  time.Time `json:"rejected_at"`
 }
 
 type watchSeenItem struct {
@@ -978,6 +992,23 @@ func (c *Client) handleWatch(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	rejects, err := c.watches.FileRejects(watch.ID)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to get file rejects", "watch_id", watch.ID, "error", err)
+		http.Error(w, "failed to get watch", http.StatusInternalServerError)
+		return
+	}
+	for _, reject := range rejects {
+		response.FileRejects = append(response.FileRejects, fileRejectItem{
+			Source:      reject.Source,
+			ID:          reject.ExternalID,
+			Title:       reject.Title,
+			Pattern:     reject.Pattern,
+			MatchedPath: reject.MatchedPath,
+			RejectedAt:  reject.RejectedAt,
+		})
+	}
+
 	c.encodeJSON(ctx, w, http.StatusOK, response)
 }
 
@@ -1078,6 +1109,9 @@ func (c *Client) applyWatchRequest(watch *watcher.Watch, req watchRequest) {
 	if req.ExcludeRegex != nil {
 		watch.ExcludeRegex = *req.ExcludeRegex
 	}
+	if req.ExcludeFilesRegex != nil {
+		watch.ExcludeFilesRegex = *req.ExcludeFilesRegex
+	}
 	if req.ExpiresAt != nil {
 		watch.ExpiresAt = req.ExpiresAt
 	}
@@ -1089,6 +1123,10 @@ func (c *Client) applyWatchRequest(watch *watcher.Watch, req watchRequest) {
 func (c *Client) validateWatch(watch *watcher.Watch) error {
 	if !watchIDPattern.MatchString(watch.ID) {
 		return fmt.Errorf("id must match %s", watchIDPatternSource)
+	}
+
+	if _, err := regexp.Compile(watch.ExcludeFilesRegex); err != nil {
+		return fmt.Errorf("invalid exclude_files_regex: %w", err)
 	}
 
 	return c.validateSearchParams(watch)
@@ -1189,18 +1227,19 @@ func watchState(watch *watcher.Watch) string {
 
 func toWatchResponse(watch *watcher.Watch) watchResponse {
 	return watchResponse{
-		ID:           watch.ID,
-		State:        watchState(watch),
-		Queries:      watch.Queries,
-		Sources:      watch.Sources,
-		IncludeRegex: watch.IncludeRegex,
-		ExcludeRegex: watch.ExcludeRegex,
-		Rev:          watch.Rev,
-		SeededAt:     watch.SeededAt,
-		ExpiresAt:    watch.ExpiresAt,
-		DisabledAt:   watch.DisabledAt,
-		LastRunAt:    watch.LastRunAt,
-		LastStatus:   watch.LastStatus,
+		ID:                watch.ID,
+		State:             watchState(watch),
+		Queries:           watch.Queries,
+		Sources:           watch.Sources,
+		IncludeRegex:      watch.IncludeRegex,
+		ExcludeRegex:      watch.ExcludeRegex,
+		ExcludeFilesRegex: watch.ExcludeFilesRegex,
+		Rev:               watch.Rev,
+		SeededAt:          watch.SeededAt,
+		ExpiresAt:         watch.ExpiresAt,
+		DisabledAt:        watch.DisabledAt,
+		LastRunAt:         watch.LastRunAt,
+		LastStatus:        watch.LastStatus,
 	}
 }
 
@@ -1275,6 +1314,12 @@ func (c *Client) handleSearch(w http.ResponseWriter, r *http.Request) {
 
 	req, ok := decodeWatchRequest(w, r)
 	if !ok {
+		return
+	}
+
+	// the file check runs only in the watcher cycle, so a pattern here would be silently ignored
+	if req.ExcludeFilesRegex != nil && *req.ExcludeFilesRegex != "" {
+		http.Error(w, "exclude_files_regex is not supported on ad-hoc search", http.StatusBadRequest)
 		return
 	}
 
