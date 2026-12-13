@@ -211,11 +211,11 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/http/client.go`
 - Modify: the HTTP test file that covers the watch routes
 
-- [ ] `exclude_files_regex` in `watchRequest`, `applyWatchRequest`, validation (`regexp.Compile` on a non-empty value) and every watch response
-- [ ] `POST /api/search` answers `400` for a non-empty `exclude_files_regex`
-- [ ] `GET /api/watches/{id}` returns `file_rejects` as in Technical Details
-- [ ] tests: create with the field, PATCH omitted keeps, PATCH `""` clears, invalid regex `400`, ad-hoc search with the field `400`, `file_rejects` listed newest first
-- [ ] run tests - must pass before task 6
+- [x] `exclude_files_regex` in `watchRequest`, `applyWatchRequest`, validation (`regexp.Compile` on a non-empty value) and every watch response
+- [x] `POST /api/search` answers `400` for a non-empty `exclude_files_regex`
+- [x] `GET /api/watches/{id}` returns `file_rejects` as in Technical Details
+- [x] tests: create with the field, PATCH omitted keeps, PATCH `""` clears, invalid regex `400`, ad-hoc search with the field `400`, `file_rejects` listed newest first
+- [x] run tests - must pass before task 6 (golangci-lint unavailable; gofmt, vet and go test -race pass)
 
 ### Task 6: Wiring
 
