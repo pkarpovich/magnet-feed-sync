@@ -201,9 +201,9 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/watcher/publisher.go`
 - Modify: `app/watcher/publisher_test.go`
 
-- [ ] add `unverified,omitempty` to `payloadItem`, set from `RunOutcome.Unverified`
-- [ ] tests: verified items carry no `unverified` key; unverified items carry `true`; the 10-item and 8 KB limits still hold
-- [ ] run tests - must pass before task 5
+- [x] add `unverified,omitempty` to `payloadItem`, set from `RunOutcome.Unverified`
+- [x] tests: verified items carry no `unverified` key; unverified items carry `true`; the 10-item and 8 KB limits still hold
+- [x] run tests - must pass before task 5 (golangci-lint unavailable; gofmt, vet and go test -race pass)
 
 ### Task 5: HTTP API
 

@@ -84,6 +84,56 @@ func TestPublisherPayloadFields(t *testing.T) {
 	assert.Equal(t, []payloadItem{{Source: sourceJackett, ID: "1883913", Title: enRelease}}, decoded.New)
 }
 
+func TestPublisherMarksUnverifiedItems(t *testing.T) {
+	stream := &fakeStream{}
+	p := testPublisher(stream)
+
+	results := newResults(sourceJackett, "verified", "unchecked")
+	o := RunOutcome{
+		New:        results,
+		Unverified: map[string]struct{}{results[1].SeenKey(): {}},
+	}
+
+	require.NoError(t, p.Publish(context.Background(), Watch{ID: "w"}, o))
+
+	body := stream.messages[0].Payload
+	decoded := decodePayload(t, body)
+	require.Len(t, decoded.New, 2)
+	assert.False(t, decoded.New[0].Unverified)
+	assert.True(t, decoded.New[1].Unverified)
+
+	var raw struct {
+		New []map[string]any `json:"new"`
+	}
+	require.NoError(t, json.Unmarshal(body, &raw))
+	assert.NotContains(t, raw.New[0], "unverified")
+	assert.Equal(t, true, raw.New[1]["unverified"])
+}
+
+func TestPublisherUnverifiedKeepsLimits(t *testing.T) {
+	stream := &fakeStream{}
+	p := testPublisher(stream)
+
+	titles := make([]string, maxPayloadItems+5)
+	for i := range titles {
+		titles[i] = strings.Repeat("x", 2000)
+	}
+	results := newResults(sourceJackett, titles...)
+	unverified := make(map[string]struct{}, len(results))
+	for _, r := range results {
+		unverified[r.SeenKey()] = struct{}{}
+	}
+
+	require.NoError(t, p.Publish(context.Background(), Watch{ID: "w"}, RunOutcome{New: results, Unverified: unverified}))
+
+	body := stream.messages[0].Payload
+	assert.LessOrEqual(t, len(body), maxPayloadBytes)
+	decoded := decodePayload(t, body)
+	assert.NotEmpty(t, decoded.New)
+	assert.LessOrEqual(t, len(decoded.New), maxPayloadItems)
+	assert.Equal(t, maxPayloadItems+5, decoded.NewTotal)
+}
+
 func TestPublisherFoundAtIsRFC3339UTC(t *testing.T) {
 	stream := &fakeStream{}
 	p := testPublisher(stream)
