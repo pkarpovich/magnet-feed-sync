@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,6 +39,12 @@ type fakeQbit struct {
 	setLocationHashes   string
 	setLocationLocation string
 
+	// one status per fetchMetadata request, the last one repeats
+	metadataStatuses []int
+	metadataBody     string
+	metadataSources  []string
+	metadataLogins   int
+
 	addStatus         int
 	setLocationStatus int
 	torrentsStatus    int
@@ -55,6 +62,7 @@ func newFakeQbit(t *testing.T) *fakeQbit {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v2/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		f.metadataLogins++
 		http.SetCookie(w, &http.Cookie{Name: "SID", Value: "test-session"})
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -107,6 +115,24 @@ func newFakeQbit(t *testing.T) *fakeQbit {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(f.torrents)
+	})
+	mux.HandleFunc("/api/v2/torrents/fetchMetadata", func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, r.ParseForm())
+		f.metadataSources = append(f.metadataSources, r.FormValue("source"))
+
+		status := http.StatusOK
+		if len(f.metadataStatuses) > 0 {
+			status = f.metadataStatuses[0]
+			if len(f.metadataStatuses) > 1 {
+				f.metadataStatuses = f.metadataStatuses[1:]
+			}
+		}
+		w.WriteHeader(status)
+		if status == http.StatusOK {
+			_, _ = w.Write([]byte(f.metadataBody))
+		} else {
+			_, _ = w.Write([]byte("body with secret-body"))
+		}
 	})
 	mux.HandleFunc("/api/v2/torrents/setLocation", func(w http.ResponseWriter, r *http.Request) {
 		require.NoError(t, r.ParseForm())
@@ -489,4 +515,96 @@ func TestGetLocations(t *testing.T) {
 	assert.Equal(t, "Magazines", names["/downloads/magazines"])
 	assert.Equal(t, "Cinema Prep", names["/downloads/cinema-prep"])
 	assert.Equal(t, "Movies", names["/downloads/movies"])
+}
+
+func TestFetchFiles(t *testing.T) {
+	const multi = `{"info":{"files":[{"path":"Movie/movie.mkv","length":1},{"path":"Movie/setup.exe","length":2}]}}`
+
+	tests := []struct {
+		name      string
+		statuses  []int
+		body      string
+		want      []string
+		wantErr   string
+		wantCalls int
+		logins    int
+	}{
+		{name: "202 then 200 multi-file", statuses: []int{202, 202, 200}, body: multi,
+			want: []string{"Movie/movie.mkv", "Movie/setup.exe"}, wantCalls: 3, logins: 1},
+		{name: "single file", statuses: []int{200}, body: `{"info":{"files":[{"path":"a.exe"}]}}`,
+			want: []string{"a.exe"}, wantCalls: 1, logins: 1},
+		{name: "missing files", statuses: []int{200}, body: `{"info":{}}`, wantErr: "no files", wantCalls: 1, logins: 1},
+		{name: "empty files", statuses: []int{200}, body: `{"info":{"files":[]}}`, wantErr: "no files", wantCalls: 1, logins: 1},
+		{name: "blank path", statuses: []int{200}, body: `{"info":{"files":[{"path":" "}]}}`, wantErr: "blank file path", wantCalls: 1, logins: 1},
+		{name: "undecodable", statuses: []int{200}, body: `nope`, wantErr: "undecodable", wantCalls: 1, logins: 1},
+		{name: "403 then success after re-login", statuses: []int{403, 200}, body: multi,
+			want: []string{"Movie/movie.mkv", "Movie/setup.exe"}, wantCalls: 2, logins: 2},
+		{name: "403 twice", statuses: []int{403}, wantErr: "403 after re-login", wantCalls: 2, logins: 2},
+		{name: "400", statuses: []int{400}, wantErr: "status 400", wantCalls: 1, logins: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeQbit(t)
+			f.metadataStatuses = tt.statuses
+			f.metadataBody = tt.body
+			c := f.client()
+			c.pollInterval = time.Millisecond
+
+			got, err := c.FetchFiles(context.Background(), "magnet:?xt=urn:btih:abc")
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.NotContains(t, err.Error(), "secret-body")
+				assert.NotContains(t, err.Error(), "btih")
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, got)
+			}
+			assert.Len(t, f.metadataSources, tt.wantCalls)
+			assert.Equal(t, tt.logins, f.metadataLogins)
+			for _, s := range f.metadataSources {
+				assert.Equal(t, "magnet:?xt=urn:btih:abc", s)
+			}
+		})
+	}
+}
+
+func TestFetchFilesDeadlineWhilePending(t *testing.T) {
+	f := newFakeQbit(t)
+	f.metadataStatuses = []int{202}
+	c := f.client()
+	c.pollInterval = 5 * time.Millisecond
+
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+
+	_, err := c.FetchFiles(ctx, "magnet:?xt=urn:btih:abc")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestFetchFilesErrorsHideTheSource(t *testing.T) {
+	for _, source := range []string{
+		"magnet:?xt=urn:btih:abcdef&dn=Secret+Title",
+		"http://jackett/dl/x.torrent?apikey=hunter2&file=Secret",
+	} {
+		for _, status := range []int{400, 403} {
+			f := newFakeQbit(t)
+			f.metadataStatuses = []int{status}
+			c := f.client()
+
+			_, err := c.FetchFiles(context.Background(), source)
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "hunter2")
+			assert.NotContains(t, err.Error(), "Secret")
+			assert.NotContains(t, err.Error(), "btih")
+		}
+	}
+
+	f := newFakeQbit(t)
+	srv := f.server
+	c := f.client()
+	srv.Close()
+	_, err := c.FetchFiles(context.Background(), "http://jackett/dl?apikey=hunter2")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "hunter2")
 }

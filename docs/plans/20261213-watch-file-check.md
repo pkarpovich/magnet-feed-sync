@@ -175,10 +175,10 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/download-client/qbittorrent/client.go`
 - Modify: `app/download-client/qbittorrent/client_test.go`
 
-- [ ] add `FetchFiles(ctx, source)` with the contract in Technical Details (login when no cookie, 403 -> one re-login and retry, 202 -> poll every 2 s, 200 -> paths from `info.files[].path`)
-- [ ] errors name the step and the status only, never the source or the body
-- [ ] tests against an `httptest.Server`: 202 then 200 multi-file; 200 single-file (one `files` entry); 200 with missing or empty `files` -> error; 403 then success after re-login; 403 twice -> error; 400 -> error; deadline while 202 -> context error; no error text contains the source (test with a magnet and with a URL carrying `apikey=`)
-- [ ] run tests - must pass before task 3
+- [x] add `FetchFiles(ctx, source)` with the contract in Technical Details (login when no cookie, 403 -> one re-login and retry, 202 -> poll every 2 s, 200 -> paths from `info.files[].path`)
+- [x] errors name the step and the status only, never the source or the body
+- [x] tests against an `httptest.Server`: 202 then 200 multi-file; 200 single-file (one `files` entry); 200 with missing or empty `files` -> error; 403 then success after re-login; 403 twice -> error; 400 -> error; deadline while 202 -> context error; no error text contains the source (test with a magnet and with a URL carrying `apikey=`)
+- [x] run tests - must pass before task 3 (golangci-lint unavailable for active Go version; gofmt, vet and go test -race pass)
 
 ### Task 3: Inspection in the engine
 
