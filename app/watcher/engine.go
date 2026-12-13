@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	tbapi "github.com/OvyFlash/telegram-bot-api"
@@ -33,6 +34,8 @@ type RunOutcome struct {
 	New     []SearchResult
 	Raw     []SearchResult
 	Errs    []error
+
+	Unverified map[string]struct{}
 }
 
 type publisher interface {
@@ -46,6 +49,8 @@ type watchStore interface {
 	MarkSeeded(id string) error
 	Disable(id string) error
 	RecordRun(watchID, status string) error
+	FileRejects(watchID string) ([]FileReject, error)
+	RejectFile(watchID string, r FileReject) error
 }
 
 type EngineDeps struct {
@@ -53,6 +58,8 @@ type EngineDeps struct {
 	Store     watchStore
 	Publisher publisher
 	Messages  chan<- string
+	Files     fileLister
+	Magnets   magnetResolver
 }
 
 type Engine struct {
@@ -60,6 +67,11 @@ type Engine struct {
 	store     watchStore
 	publisher publisher
 	messages  chan<- string
+	files     fileLister
+	magnets   magnetResolver
+
+	attempts       atomic.Int32
+	inspectTimeout time.Duration
 
 	mu      sync.Mutex
 	regexes map[string]*regexp.Regexp
@@ -76,7 +88,11 @@ func NewEngine(d EngineDeps) *Engine {
 		store:     d.Store,
 		publisher: pub,
 		messages:  d.Messages,
-		regexes:   make(map[string]*regexp.Regexp),
+		files:     d.Files,
+		magnets:   d.Magnets,
+
+		inspectTimeout: inspectionTimeout,
+		regexes:        make(map[string]*regexp.Regexp),
 	}
 }
 
@@ -251,6 +267,8 @@ func (e *Engine) RunCycle(ctx context.Context) error {
 		return fmt.Errorf("load watches: %w", err)
 	}
 
+	e.attempts.Store(0)
+
 	for _, w := range watches {
 		if ctx.Err() != nil {
 			return nil
@@ -287,6 +305,21 @@ func (e *Engine) applyEffects(ctx context.Context, w Watch, o RunOutcome) string
 
 	if len(o.New) == 0 {
 		return status
+	}
+
+	if w.ExcludeFilesRegex != "" {
+		checked, ok := e.inspectNew(ctx, w, o.New)
+		if !ok {
+			return status
+		}
+
+		status = joinStatus(status, strings.Join(checked.errs, "; "))
+		o.New = checked.survivors
+		o.Unverified = checked.unverified
+
+		if len(o.New) == 0 {
+			return status
+		}
 	}
 
 	if err := e.publisher.Publish(ctx, w, o); err != nil {

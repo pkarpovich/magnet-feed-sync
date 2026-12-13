@@ -1767,6 +1767,14 @@ func (m *mockWatchStore) MarkSeeded(id string) error {
 	return nil
 }
 
+func (m *mockWatchStore) FileRejects(string) ([]watcher.FileReject, error) {
+	return nil, nil
+}
+
+func (m *mockWatchStore) RejectFile(string, watcher.FileReject) error {
+	return nil
+}
+
 func (m *mockWatchStore) RecordRun(watchID, status string) error {
 	m.statuses[watchID] = status
 

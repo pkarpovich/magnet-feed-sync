@@ -187,13 +187,13 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 - Modify: `app/watcher/engine_test.go`
 - Modify: `app/http/client_test.go`
 
-- [ ] consumer-side interfaces in the watcher package: a file lister (`FetchFiles(ctx, source string) ([]string, error)`) and a magnet resolver (`Magnet(ctx, torrentID, query string) (string, error)`); both optional in `EngineDeps`
-- [ ] extend the `watchStore` interface with the two reject methods from task 1, and add them to `fakeStore` (`app/watcher/engine_test.go`) and `mockWatchStore` (`app/http/client_test.go`) in this task, so the whole module still compiles
-- [ ] add `Unverified map[string]struct{}` to `RunOutcome`
-- [ ] the per-cycle attempt counter lives on the engine and is reset at the start of `RunCycle`
-- [ ] implement the flow in Technical Details inside `applyEffects`, after the seed and empty-delta branches; compile the file pattern through the existing regex cache
-- [ ] tests: empty pattern -> no lookup and today's behaviour; seed run -> no lookup; matching path -> not published, not marked seen, reject stored; same result next cycle with the same pattern -> no lookup, still dropped; pattern changed -> inspected again and published when clean; lookup error / no source / cap reached / child timeout -> published and listed in `Unverified`; a failing ext.to resolution uses the budget; parent context cancelled -> nothing published or marked; reject read failure -> inspected, status carries the error; reject write failure -> still dropped, status carries the error; nil lister -> cached rejects drop, the rest unverified; all rejected -> no publish, no notify, no `MarkSeen`; a Jackett magnet GUID is used before `DownloadURL`; the published outcome keeps the original `Raw` and `Matched`
-- [ ] run tests - must pass before task 4
+- [x] consumer-side interfaces in the watcher package: a file lister (`FetchFiles(ctx, source string) ([]string, error)`) and a magnet resolver (`Magnet(ctx, torrentID, query string) (string, error)`); both optional in `EngineDeps`
+- [x] extend the `watchStore` interface with the two reject methods from task 1, and add them to `fakeStore` (`app/watcher/engine_test.go`) and `mockWatchStore` (`app/http/client_test.go`) in this task, so the whole module still compiles
+- [x] add `Unverified map[string]struct{}` to `RunOutcome`
+- [x] the per-cycle attempt counter lives on the engine and is reset at the start of `RunCycle`
+- [x] implement the flow in Technical Details inside `applyEffects`, after the seed and empty-delta branches; compile the file pattern through the existing regex cache
+- [x] tests: empty pattern -> no lookup and today's behaviour; seed run -> no lookup; matching path -> not published, not marked seen, reject stored; same result next cycle with the same pattern -> no lookup, still dropped; pattern changed -> inspected again and published when clean; lookup error / no source / cap reached / child timeout -> published and listed in `Unverified`; a failing ext.to resolution uses the budget; parent context cancelled -> nothing published or marked; reject read failure -> inspected, status carries the error; reject write failure -> still dropped, status carries the error; nil lister -> cached rejects drop, the rest unverified; all rejected -> no publish, no notify, no `MarkSeen`; a Jackett magnet GUID is used before `DownloadURL`; the published outcome keeps the original `Raw` and `Matched`
+- [x] run tests - must pass before task 4 (golangci-lint unavailable; gofmt, vet and go test -race pass)
 
 ### Task 4: Payload flag
 
