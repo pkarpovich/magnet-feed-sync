@@ -238,9 +238,9 @@ The lookup goes through a consumer-side interface in the watcher package, implem
 
 ### Task 8: [Final] Update documentation
 
-- [ ] README.md: the watch API field `exclude_files_regex`, `file_rejects` as a history, the payload `unverified` flag, the per-cycle limits, and that the search preview's `new` flag is pre-inspection
-- [ ] CLAUDE.md: the watcher's inspection step and why rejects are not in `watch_seen`; the qBittorrent client's `FetchFiles` contract next to the existing add-path notes
-- [ ] move this plan to `docs/plans/completed/`
+- [x] README.md: the watch API field `exclude_files_regex`, `file_rejects` as a history, the payload `unverified` flag, the per-cycle limits, and that the search preview's `new` flag is pre-inspection
+- [x] CLAUDE.md: the watcher's inspection step and why rejects are not in `watch_seen`; the qBittorrent client's `FetchFiles` contract next to the existing add-path notes
+- [x] move this plan to `docs/plans/completed/`
 
 ## Post-Completion
 

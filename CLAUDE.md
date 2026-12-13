@@ -66,7 +66,12 @@ steps, so stage order no longer decides that, but keep the ordering anyway.
   as deleted by hand ten minutes later. Every add error the library builds embeds the source verbatim
   and a jackett `.torrent` link carries `JACKETT_API_KEY` in its query, so the message is redacted with
   `utils.RedactURL` **inside the client** (the library error stays underneath, so `errors.Is` still
-  sees it) rather than at each caller that logs it. `TorrentStates(ctx, hashes)` is the paired lookup the
+  sees it) rather than at each caller that logs it. `FetchFiles(ctx, source)` lists a torrent's file paths
+  from metadata alone through `POST torrents/fetchMetadata`, sent over the library's own cookie-jar
+  `http.Client` because the library has no such method: `202` is polled every 2s until `200` or the
+  context deadline, a `403` logs in again once and retries once, and its errors name the step and the
+  status only — `RedactURL` leaves a magnet or an ordinary URL verbatim, so neither the source nor the
+  body may enter an error. `TorrentStates(ctx, hashes)` is the paired lookup the
   sweep and the duplicate path share; a hash qBittorrent does not know is **absent from the map**, never
   a zero entry, because absence is what the sweep reads as "deleted by hand". It asks in **batches of
   100**: the library joins the hashes into the query string of a GET `torrents/info` at ~41 chars each,
@@ -336,6 +341,16 @@ later. No config loading, no Loki, no tracing — the migrate image must not pul
   duplicate wake, the reverse loses the release permanently and silently. A non-empty `Errs` never
   suppresses a publish; it lands in `last_status`, which is what health and the operator read. Items
   filtered out by the regexes are never written to `watch_seen`, so loosening a regex resurfaces them
+- File inspection — a watch with a non-empty `exclude_files_regex` has each new result's file list read from
+  qBittorrent in `applyEffects`, after the seed and empty-delta branches, never in `Evaluate` (the HTTP
+  search routes call that and must not touch qBittorrent). A match drops the result; the reject is stored
+  in `watch_file_rejects` with the pattern that produced it and is **not** written to `watch_seen`:
+  `INSERT OR IGNORE` with no pattern would make a reject permanent, while a pattern-stamped row lets a
+  changed pattern re-evaluate it, and a same-pattern reject is dropped again without a lookup. A result
+  that cannot be inspected (no source, cap, timeout, error) is **published** with `unverified: true`,
+  never held back. Limits are package constants: 10 attempts per `RunCycle` across all watches, counted
+  before the ext.to magnet resolution, and 45 s per attempt. Lookups cannot be cancelled in qBittorrent,
+  hence the cap. Logs never carry the external id, a magnet or a `.torrent` URL
 - The watcher never downloads anything. It notifies; the agent verifies (indexers only index the title,
   and the title lies) and decides. Every published hit is also mirrored to the admin Telegram channel
   with a **non-blocking** send — `messagesForSend` is unbuffered, so a blocking send would wedge the cron
